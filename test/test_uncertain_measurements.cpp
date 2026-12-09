@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-3-Clause
 #include "test.hpp"
 #include "units/units.hpp"
 
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -457,6 +458,24 @@ TEST(uncertainOps, negativeValues)
     auto pm1 = pow(x, -1);
     EXPECT_FLOAT_EQ(pm1.value(), -0.5F);
     EXPECT_FLOAT_EQ(pm1.uncertainty(), 0.025F);
+}
+
+TEST(uncertainOps, largeValuesNoFloatOverflow)
+{
+    // the squared intermediate terms exceed the float range even though the
+    // values and the final uncertainties fit
+    uncertain_measurement x(1e30, 1e20, m);
+    uncertain_measurement y(2.0, 0.1, m);
+
+    auto z1 = x * y;
+    EXPECT_FLOAT_EQ(z1.value(), 2e30F);
+    EXPECT_TRUE(std::isfinite(z1.uncertainty()));
+    EXPECT_NEAR(z1.uncertainty(), 1e29, 1e29 * 1e-5);
+
+    auto z2 = x / y;
+    EXPECT_FLOAT_EQ(z2.value(), 5e29F);
+    EXPECT_TRUE(std::isfinite(z2.uncertainty()));
+    EXPECT_NEAR(z2.uncertainty(), 2.5e28, 2.5e28 * 1e-5);
 }
 
 TEST(uncertainOps, zeroValue)

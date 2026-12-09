@@ -859,11 +859,11 @@ class uncertain_measurement {
      * of squares(rss) method*/
     uncertain_measurement operator*(const uncertain_measurement& other) const
     {
-        const float tval1 = uncertainty_ * other.value_;
-        const float tval2 = other.uncertainty_ * value_;
-        const float ntol = std::sqrt((tval1 * tval1) + (tval2 * tval2));
+        const double tval1 = uncertainty() * other.value();
+        const double tval2 = other.uncertainty() * value();
+        const double ntol = std::sqrt((tval1 * tval1) + (tval2 * tval2));
         const float nval = value_ * other.value_;
-        return {nval, ntol, units_ * other.units()};
+        return {nval, static_cast<float>(ntol), units_ * other.units()};
     }
 
     /** Perform a multiplication with uncertain measurements using the simple
@@ -871,10 +871,11 @@ class uncertain_measurement {
     UNITS_CPP14_CONSTEXPR_METHOD uncertain_measurement
         simple_product(const uncertain_measurement& other) const
     {
-        const float ntol = detail::absolute_value(uncertainty_ * other.value_) +
-            detail::absolute_value(other.uncertainty_ * value_);
+        const double ntol =
+            detail::absolute_value(uncertainty() * other.value()) +
+            detail::absolute_value(other.uncertainty() * value());
         const float nval = value_ * other.value_;
-        return {nval, ntol, units_ * other.units()};
+        return {nval, static_cast<float>(ntol), units_ * other.units()};
     }
     /** Multiply with another measurement
     equivalent to uncertain_measurement multiplication with 0 uncertainty*/
@@ -905,11 +906,11 @@ class uncertain_measurement {
      * root sum of squares(rss) method*/
     uncertain_measurement operator/(const uncertain_measurement& other) const
     {
-        const float nval = value_ / other.value_;
-        const float tval1 = uncertainty_ / other.value_;
-        const float tval2 = nval * other.uncertainty_ / other.value_;
-        const float ntol = std::sqrt((tval1 * tval1) + (tval2 * tval2));
-        return {nval, ntol, units_ / other.units()};
+        const double nval = value() / other.value();
+        const double tval1 = uncertainty() / other.value();
+        const double tval2 = nval * other.uncertainty() / other.value();
+        const double ntol = std::sqrt((tval1 * tval1) + (tval2 * tval2));
+        return uncertain_measurement{nval, ntol, units_ / other.units()};
     }
 
     /** division operator propagate uncertainty using simple method allowing
@@ -918,10 +919,11 @@ class uncertain_measurement {
     UNITS_CPP14_CONSTEXPR_METHOD uncertain_measurement
         simple_divide(const uncertain_measurement& other) const
     {
-        const float nval = value_ / other.value_;
-        const float ntol = detail::absolute_value(uncertainty_ / other.value_) +
-            detail::absolute_value(nval * other.uncertainty_ / other.value_);
-        return {nval, ntol, units_ / other.units()};
+        const double nval = value() / other.value();
+        const double ntol =
+            detail::absolute_value(uncertainty() / other.value()) +
+            detail::absolute_value(nval * other.uncertainty() / other.value());
+        return uncertain_measurement{nval, ntol, units_ / other.units()};
     }
 
     constexpr uncertain_measurement operator/(const measurement& other) const
@@ -1011,14 +1013,14 @@ class uncertain_measurement {
         pow(const uncertain_measurement& meas, int power)
     {
         auto new_value = detail::power_const(meas.value_, power);
-        auto new_tol = (power == 0) ?
-            0.0F :
+        const double new_tol = (power == 0) ?
+            0.0 :
             detail::absolute_value(
-                static_cast<float>(power) *
-                detail::power_const(meas.value_, power - 1)) *
-                meas.uncertainty_;
+                static_cast<double>(power) *
+                detail::power_const(meas.value(), power - 1)) *
+                meas.uncertainty();
         return uncertain_measurement{
-            new_value, new_tol, meas.units_.pow(power)};
+            new_value, static_cast<float>(new_tol), meas.units_.pow(power)};
     }
 
     /// Convert a unit to have a new base
