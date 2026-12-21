@@ -2144,8 +2144,9 @@ TEST(stringToUnits, powerOverflow)
     EXPECT_FALSE(
         unit_from_string("kg^4").has_same_base(unit_from_string("kg^-4")));
     if (sizeof(UNITS_BASE_TYPE) != 8) {
-        EXPECT_TRUE(std::isnan(
-            convert(1.0, unit_from_string("kg^4"), unit_from_string("kg^-4"))));
+        EXPECT_TRUE(
+            std::isnan(convert(
+                1.0, unit_from_string("kg^4"), unit_from_string("kg^-4"))));
     }
 }
 
