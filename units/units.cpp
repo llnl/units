@@ -1214,6 +1214,10 @@ static std::string groupUserDefinedUnitName(const std::string& name)
 static std::pair<unit, std::string>
     find_unit_pair(unit un, bool groupUserName = false)
 {  // cppcheck suppression active
+    if (is_error(un)) {
+        // a unit that could not be computed is not a match
+        return nullret;
+    }
     if (allowUserDefinedUnits.load(std::memory_order_acquire)) {
         if (!user_defined_unit_names.empty()) {
             auto fndud = user_defined_unit_names.find(un);
@@ -1250,30 +1254,38 @@ static std::string find_unit(unit un, bool groupUserName = false)
     return std::string{};
 }
 
+// Find the name of a unit that was computed while looking for a way to write
+// another unit. The error unit has a name, but a unit that could not be
+// computed is not a match.
+static std::string find_computed_unit(unit un, bool groupUserName = false)
+{
+    return is_error(un) ? std::string{} : find_unit(un, groupUserName);
+}
+
 static std::string probeUnit(
     const precise_unit& un,
     const std::pair<precise_unit, const char*>& probe)
 {
     // let's try common divisor units
     auto ext = un * probe.first;
-    auto fnd = find_unit(unit_cast(ext));
+    auto fnd = find_computed_unit(unit_cast(ext));
     if (!fnd.empty()) {
         return fnd + '/' + probe.second;
     }
     // let's try inverse of common multiplier units
-    fnd = find_unit(unit_cast(ext.inv()));
+    fnd = find_computed_unit(unit_cast(ext.inv()));
     if (!fnd.empty()) {
         return std::string("1/(") + fnd + '*' + probe.second + ')';
     }
 
     // let's try common multiplier units
     ext = un / probe.first;
-    fnd = find_unit(unit_cast(ext));
+    fnd = find_computed_unit(unit_cast(ext));
     if (!fnd.empty()) {
         return fnd + '*' + probe.second;
     }
     // let's try common divisor with inv units
-    fnd = find_unit(unit_cast(ext.inv()));
+    fnd = find_computed_unit(unit_cast(ext.inv()));
     if (!fnd.empty()) {
         return std::string(probe.second) + '/' + fnd;
     }
@@ -1288,7 +1300,7 @@ static std::string probeUnitBase(
     // let's try common divisor units on base units
     auto ext = un * probe.first;
     auto base = unit(ext.base_units());
-    auto fnd = find_unit(base);
+    auto fnd = find_computed_unit(base);
     if (!fnd.empty()) {
         auto prefix = generateUnitSequence(ext.multiplier(), fnd);
 
@@ -1301,7 +1313,7 @@ static std::string probeUnitBase(
         }
     }
     // let's try inverse of common multiplier units on base units
-    fnd = find_unit(base.inv());
+    fnd = find_computed_unit(base.inv());
     if (!fnd.empty()) {
         auto prefix = getMultiplierString(
             1.0 / ext.multiplier(), isDigitCharacter(fnd.back()));
@@ -1321,7 +1333,7 @@ static std::string probeUnitBase(
     // let's try common multiplier units on base units
     ext = un / probe.first;
     base = unit(ext.base_units());
-    fnd = find_unit(base);
+    fnd = find_computed_unit(base);
     if (!fnd.empty()) {
         auto prefix = generateUnitSequence(ext.multiplier(), fnd);
         auto str = prefix + '*' + probe.second;
@@ -1333,7 +1345,7 @@ static std::string probeUnitBase(
         }
     }
     // let's try common divisor with inv units on base units
-    fnd = find_unit(base.inv());
+    fnd = find_computed_unit(base.inv());
     if (!fnd.empty()) {
         auto prefix = generateUnitSequence(1.0 / ext.multiplier(), fnd);
         if (isNumericalStartCharacter(prefix.front())) {
@@ -1417,7 +1429,7 @@ static std::string
     }
 
     // lets try inverting it
-    fnd = find_unit(llunit.inv(), true);
+    fnd = find_computed_unit(llunit.inv(), true);
     if (!fnd.empty()) {
         return std::string("1/") + fnd;
     }
@@ -1472,11 +1484,11 @@ static std::string
     if (!un.base_units().root(3).has_e_flag() &&
         !un.base_units().has_i_flag()) {
         auto cub = root(llunit, 3);
-        fnd = find_unit(cub, true);
+        fnd = find_computed_unit(cub, true);
         if (!fnd.empty()) {
             return fnd + "^3";
         }
-        fnd = find_unit(cub.inv(), true);
+        fnd = find_computed_unit(cub.inv(), true);
         if (!fnd.empty()) {
             return std::string("1/") + fnd + "^3";
         }
@@ -1632,12 +1644,12 @@ static std::string
     }
     // lets try converting to pure base unit
     auto bunit = unit(un.base_units());
-    fnd = find_unit(bunit);
+    fnd = find_computed_unit(bunit);
     if (!fnd.empty()) {
         return generateUnitSequence(un.multiplier(), fnd);
     }
     // let's try inverting the pure base unit
-    fnd = find_unit(bunit.inv());
+    fnd = find_computed_unit(bunit.inv());
     if (!fnd.empty()) {
         auto prefix = generateUnitSequence(1.0 / un.multiplier(), fnd);
         if (isNumericalStartCharacter(prefix.front())) {

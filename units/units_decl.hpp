@@ -40,6 +40,13 @@ namespace detail {
     {
         return -(static_cast<int32_t>(1U << (numberOfBits - 1)));
     }
+    /** Check if a base unit power can be stored in a signed field of the
+     * given number of bits */
+    constexpr bool powerFits(std::int64_t power, uint32_t numberOfBits)
+    {
+        return power >= -(std::int64_t{1} << (numberOfBits - 1)) &&
+            power < (std::int64_t{1} << (numberOfBits - 1));
+    }
     /** Number of bits used for encoding base unit exponents */
     namespace bitwidth {
         // this allows 4 or 8 bytes in the type, all sizes other than 8 default
@@ -147,104 +154,116 @@ namespace detail {
         }
 
         // perform a multiply operation by adding the powers together
+        // the result is the error unit if a power cannot be stored
         constexpr unit_data operator*(const unit_data& other) const
         {
-            return {
-                meter_ + other.meter_,
-                kilogram_ + other.kilogram_,
-                second_ + other.second_,
-                ampere_ + other.ampere_,
-                kelvin_ + other.kelvin_,
-                mole_ + other.mole_,
-                candela_ + other.candela_,
-                currency_ + other.currency_,
-                count_ + other.count_,
-                radians_ + other.radians_,
-                static_cast<unsigned int>(per_unit_ | other.per_unit_),
-                static_cast<unsigned int>(i_flag_ ^ other.i_flag_),
-                static_cast<unsigned int>(e_flag_ | other.e_flag_),
-                static_cast<unsigned int>(equation_ | other.equation_),
-            };
+            return (!productFits(other)) ?
+                unit_data(nullptr) :
+                unit_data{
+                    meter_ + other.meter_,
+                    kilogram_ + other.kilogram_,
+                    second_ + other.second_,
+                    ampere_ + other.ampere_,
+                    kelvin_ + other.kelvin_,
+                    mole_ + other.mole_,
+                    candela_ + other.candela_,
+                    currency_ + other.currency_,
+                    count_ + other.count_,
+                    radians_ + other.radians_,
+                    static_cast<unsigned int>(per_unit_ | other.per_unit_),
+                    static_cast<unsigned int>(i_flag_ ^ other.i_flag_),
+                    static_cast<unsigned int>(e_flag_ | other.e_flag_),
+                    static_cast<unsigned int>(equation_ | other.equation_),
+                };
         }
         /// Division equivalent operator
+        /// the result is the error unit if a power cannot be stored
         constexpr unit_data operator/(const unit_data& other) const
         {
-            return {
-                meter_ - other.meter_,
-                kilogram_ - other.kilogram_,
-                second_ - other.second_,
-                ampere_ - other.ampere_,
-                kelvin_ - other.kelvin_,
-                mole_ - other.mole_,
-                candela_ - other.candela_,
-                currency_ - other.currency_,
-                count_ - other.count_,
-                radians_ - other.radians_,
-                static_cast<unsigned int>(per_unit_ | other.per_unit_),
-                static_cast<unsigned int>(i_flag_ ^ other.i_flag_),
-                static_cast<unsigned int>(e_flag_ ^ other.e_flag_),
-                static_cast<unsigned int>(equation_ | other.equation_),
-            };
+            return (!quotientFits(other)) ?
+                unit_data(nullptr) :
+                unit_data{
+                    meter_ - other.meter_,
+                    kilogram_ - other.kilogram_,
+                    second_ - other.second_,
+                    ampere_ - other.ampere_,
+                    kelvin_ - other.kelvin_,
+                    mole_ - other.mole_,
+                    candela_ - other.candela_,
+                    currency_ - other.currency_,
+                    count_ - other.count_,
+                    radians_ - other.radians_,
+                    static_cast<unsigned int>(per_unit_ | other.per_unit_),
+                    static_cast<unsigned int>(i_flag_ ^ other.i_flag_),
+                    static_cast<unsigned int>(e_flag_ ^ other.e_flag_),
+                    static_cast<unsigned int>(equation_ | other.equation_),
+                };
         }
         /// invert the unit
+        /// the result is the error unit if a power cannot be stored
         constexpr unit_data inv() const
         {
-            return {
-                -meter_,
-                -kilogram_,
-                -second_,
-                -ampere_,
-                -kelvin_,
-                -mole_,
-                -candela_,
-                -currency_,
-                -count_,
-                -radians_,
-                per_unit_,
-                i_flag_,
-                e_flag_,
-                equation_};
+            return (!inverseFits()) ? unit_data(nullptr) :
+                                      unit_data{
+                                          -meter_,
+                                          -kilogram_,
+                                          -second_,
+                                          -ampere_,
+                                          -kelvin_,
+                                          -mole_,
+                                          -candela_,
+                                          -currency_,
+                                          -count_,
+                                          -radians_,
+                                          per_unit_,
+                                          i_flag_,
+                                          e_flag_,
+                                          equation_};
         }
         /// take a unit_data to some power
+        /// the result is the error unit if a power cannot be stored
         constexpr unit_data pow(int power) const
         {  // the modifier is to handle a few weird operations that operate on
            // square_root Hz,
-            return {
-                meter_ * power,
-                kilogram_ * power,
-                (second_ * power) + rootHertzModifier(power),
-                ampere_ * power,
-                kelvin_ * power,
-                mole_ * power,
-                candela_ * power,
-                currency_ * power,
-                count_ * power,
-                radians_ * power,
-                per_unit_,
-                (power % 2 == 0) ? 0U : i_flag_,
-                (power % 2 == 0) ?
-                    (e_flag_ & static_cast<unsigned int>(!i_flag_)) :
-                    e_flag_,
-                equation_};
+            return (!powerFits(power)) ?
+                unit_data(nullptr) :
+                unit_data{
+                    meter_ * power,
+                    kilogram_ * power,
+                    (second_ * power) + rootHertzModifier(power),
+                    ampere_ * power,
+                    kelvin_ * power,
+                    mole_ * power,
+                    candela_ * power,
+                    currency_ * power,
+                    count_ * power,
+                    radians_ * power,
+                    per_unit_,
+                    (power % 2 == 0) ? 0U : i_flag_,
+                    (power % 2 == 0) ?
+                        (e_flag_ & static_cast<unsigned int>(!i_flag_)) :
+                        e_flag_,
+                    equation_};
         }
         constexpr unit_data root(int power) const
         {
-            return (hasValidRoot(power)) ? unit_data(
-                                               meter_ / power,
-                                               kilogram_ / power,
-                                               second_ / power,
-                                               ampere_ / power,
-                                               kelvin_ / power,
-                                               mole_ / power,
-                                               candela_ / power,
-                                               currency_ / power,
-                                               count_ / power,
-                                               radians_ / power,
-                                               per_unit_,
-                                               (power % 2 == 0) ? 0U : i_flag_,
-                                               e_flag_,
-                                               0) :
-                                           unit_data(nullptr);
+            return (hasValidRoot(power) && (power != -1 || inverseFits())) ?
+                unit_data(
+                    meter_ / power,
+                    kilogram_ / power,
+                    second_ / power,
+                    ampere_ / power,
+                    kelvin_ / power,
+                    mole_ / power,
+                    candela_ / power,
+                    currency_ / power,
+                    count_ / power,
+                    radians_ / power,
+                    per_unit_,
+                    (power % 2 == 0) ? 0U : i_flag_,
+                    e_flag_,
+                    0) :
+                unit_data(nullptr);
         }
         // comparison operators
         constexpr bool operator==(const unit_data& other) const
@@ -453,12 +472,125 @@ namespace detail {
                 currency_ % power == 0 && count_ % power == 0 &&
                 equation_ == 0U;
         }
-        constexpr int rootHertzModifier(int power) const
+        constexpr std::int64_t rootHertzModifier64(int power) const
         {
-            return (second_ * power == 0 || ((e_flag_ & i_flag_) == 0U) ||
+            return (second_ == 0 || power == 0 || ((e_flag_ & i_flag_) == 0U) ||
                     power % 2 != 0) ?
                 0 :
-                (power / 2) * ((second_ < 0) || (power < 0) ? 9 : -9);
+                std::int64_t{power / 2} *
+                    ((second_ < 0) || (power < 0) ? 9 : -9);
+        }
+        constexpr int rootHertzModifier(int power) const
+        {
+            return static_cast<int>(rootHertzModifier64(power));
+        }
+        /** Check if the unit is the error unit, which stays the error unit
+        in all operations*/
+        constexpr bool isError() const { return *this == unit_data(nullptr); }
+        /** Check if the powers are a code and not the powers of base units
+        @details custom units and equation units keep a code in the powers,
+        and custom units count on a power of the largest negative value
+        staying the same when it is inverted. The powers of these units are
+        not checked.*/
+        constexpr bool hasCodedPowers() const
+        {
+            return equation_ != 0U ||
+                (mole_ == maxNeg(bitwidth::mole) &&
+                 (ampere_ >= 2 || ampere_ <= -2));
+        }
+        /// Check if the powers of a product with other can be stored
+        constexpr bool productFits(const unit_data& other) const
+        {
+            return (isError() || other.isError()) ?
+                false :
+                (hasCodedPowers() || other.hasCodedPowers()) ||
+                    (detail::powerFits(
+                         meter_ + other.meter_, bitwidth::meter) &&
+                     detail::powerFits(
+                         second_ + other.second_, bitwidth::second) &&
+                     detail::powerFits(
+                         kilogram_ + other.kilogram_, bitwidth::kilogram) &&
+                     detail::powerFits(
+                         ampere_ + other.ampere_, bitwidth::ampere) &&
+                     detail::powerFits(
+                         candela_ + other.candela_, bitwidth::candela) &&
+                     detail::powerFits(
+                         kelvin_ + other.kelvin_, bitwidth::kelvin) &&
+                     detail::powerFits(mole_ + other.mole_, bitwidth::mole) &&
+                     detail::powerFits(
+                         radians_ + other.radians_, bitwidth::radian) &&
+                     detail::powerFits(
+                         currency_ + other.currency_, bitwidth::currency) &&
+                     detail::powerFits(count_ + other.count_, bitwidth::count));
+        }
+        /// Check if the powers of a quotient with other can be stored
+        constexpr bool quotientFits(const unit_data& other) const
+        {
+            return (isError() || other.isError()) ?
+                false :
+                (hasCodedPowers() || other.hasCodedPowers()) ||
+                    (detail::powerFits(
+                         meter_ - other.meter_, bitwidth::meter) &&
+                     detail::powerFits(
+                         second_ - other.second_, bitwidth::second) &&
+                     detail::powerFits(
+                         kilogram_ - other.kilogram_, bitwidth::kilogram) &&
+                     detail::powerFits(
+                         ampere_ - other.ampere_, bitwidth::ampere) &&
+                     detail::powerFits(
+                         candela_ - other.candela_, bitwidth::candela) &&
+                     detail::powerFits(
+                         kelvin_ - other.kelvin_, bitwidth::kelvin) &&
+                     detail::powerFits(mole_ - other.mole_, bitwidth::mole) &&
+                     detail::powerFits(
+                         radians_ - other.radians_, bitwidth::radian) &&
+                     detail::powerFits(
+                         currency_ - other.currency_, bitwidth::currency) &&
+                     detail::powerFits(count_ - other.count_, bitwidth::count));
+        }
+        /// Check if the powers of the inverse can be stored
+        constexpr bool inverseFits() const
+        {
+            return (isError()) ? false :
+                                 hasCodedPowers() ||
+                    (detail::powerFits(-meter_, bitwidth::meter) &&
+                     detail::powerFits(-second_, bitwidth::second) &&
+                     detail::powerFits(-kilogram_, bitwidth::kilogram) &&
+                     detail::powerFits(-ampere_, bitwidth::ampere) &&
+                     detail::powerFits(-candela_, bitwidth::candela) &&
+                     detail::powerFits(-kelvin_, bitwidth::kelvin) &&
+                     detail::powerFits(-mole_, bitwidth::mole) &&
+                     detail::powerFits(-radians_, bitwidth::radian) &&
+                     detail::powerFits(-currency_, bitwidth::currency) &&
+                     detail::powerFits(-count_, bitwidth::count));
+        }
+        /// Check if the powers of the unit to a power can be stored
+        constexpr bool powerFits(int power) const
+        {
+            return (isError()) ? false :
+                                 hasCodedPowers() ||
+                    (detail::powerFits(
+                         std::int64_t{meter_} * power, bitwidth::meter) &&
+                     detail::powerFits(
+                         std::int64_t{second_} * power +
+                             rootHertzModifier64(power),
+                         bitwidth::second) &&
+                     detail::powerFits(
+                         std::int64_t{kilogram_} * power, bitwidth::kilogram) &&
+                     detail::powerFits(
+                         std::int64_t{ampere_} * power, bitwidth::ampere) &&
+                     detail::powerFits(
+                         std::int64_t{candela_} * power, bitwidth::candela) &&
+                     detail::powerFits(
+                         std::int64_t{kelvin_} * power, bitwidth::kelvin) &&
+                     detail::powerFits(
+                         std::int64_t{mole_} * power, bitwidth::mole) &&
+                     detail::powerFits(
+                         std::int64_t{radians_} * power, bitwidth::radian) &&
+                     detail::powerFits(
+                         std::int64_t{currency_} * power, bitwidth::currency) &&
+                     detail::powerFits(
+                         std::int64_t{count_} * power, bitwidth::count));
         }
         // needs to be defined for the full 32 bits(or 64 bits)
         signed int meter_ : bitwidth::meter;

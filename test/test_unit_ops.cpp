@@ -814,11 +814,77 @@ TEST(preciseunitOps, subnormal)
     EXPECT_FALSE(u4 == u3);
 }
 
+// A power of a base unit that cannot be stored gives the error unit, and
+// never the unit of another dimension.
+TEST(invalidOps, powerOverflow)
+{
+    const bool wide = (units::detail::bitwidth::base_size == 8);
+    const auto kg3 = precise::kg.pow(3);
+    const auto kg4 = precise::kg.pow(4);
+    const auto ikg4 = precise::kg.pow(-4);
+    EXPECT_FALSE(is_error(kg3));
+    EXPECT_FALSE(is_error(ikg4));
+    EXPECT_EQ(ikg4.base_units().kg(), -4);
+    if (wide) {
+        EXPECT_FALSE(is_error(kg4));
+        EXPECT_EQ(kg4.base_units().kg(), 4);
+        EXPECT_EQ(kg4, kg3 * precise::kg);
+        EXPECT_EQ(kg4, ikg4.inv());
+    } else {
+        EXPECT_TRUE(is_error(kg4));
+        EXPECT_TRUE(is_error(kg3 * precise::kg));
+        EXPECT_TRUE(is_error(precise::kg / ikg4 * ikg4));
+        EXPECT_TRUE(is_error(ikg4.inv()));
+        EXPECT_TRUE(is_error(root(ikg4, -1)));
+        EXPECT_TRUE(is_error(precise::K.pow(4)));
+        EXPECT_TRUE(is_error(precise::mol.pow(2)));
+    }
+    // kg^4 is not 1/kg^4 in either build
+    EXPECT_NE(kg4, ikg4);
+
+    // the limits of the build, and a power too large for an int product
+    const int top = wide ? 31 : 3;
+    EXPECT_FALSE(is_error(precise::kg.pow(top)));
+    EXPECT_TRUE(is_error(precise::kg.pow(top + 1)));
+    EXPECT_FALSE(is_error(precise::kg.pow(-top - 1)));
+    EXPECT_TRUE(is_error(precise::kg.pow(-top - 2)));
+    EXPECT_TRUE(is_error(precise::kg.pow(top) * precise::kg));
+    EXPECT_TRUE(is_error(precise::kg.pow(-top - 1) / precise::kg));
+    EXPECT_TRUE(is_error(precise::kg.pow(-top - 1).inv()));
+    EXPECT_TRUE(is_error(precise::kg.pow(2147483647)));
+    EXPECT_TRUE(is_error(precise::kg.pow(-2147483647 - 1)));
+    EXPECT_FALSE(is_error(precise::one.pow(2147483647)));
+    EXPECT_TRUE(pow_overflows(precise::kg, 2147483647));
+
+    // the error unit stays the error unit
+    const auto err = precise::kg.pow(top + 1);
+    EXPECT_TRUE(is_error(err * precise::m));
+    EXPECT_TRUE(is_error(err / precise::m));
+    EXPECT_TRUE(is_error(precise::m / err));
+    EXPECT_TRUE(is_error(err.inv()));
+    EXPECT_TRUE(is_error(err.pow(2)));
+
+    // the square root of hertz keeps its own arithmetic
+    const auto rh = precise::special::rootHertz;
+    EXPECT_EQ(rh.pow(2), precise::Hz);
+    EXPECT_EQ(rh.pow(-2), precise::s);
+    EXPECT_EQ(rh.pow(4), precise::Hz.pow(2));
+    EXPECT_TRUE(is_error(rh.pow(2147483646)));
+}
+
 TEST(invalidOps, saturate)
 {
+    // a power of seconds that cannot be stored gives the error unit, and one
+    // that can does not change the powers stored next to it
     for (int ii = -8; ii < 8; ++ii) {
         auto nunit = precise::s.pow(ii);
         auto nunit2 = nunit.pow(2);
+        if (is_error(nunit2)) {
+            EXPECT_TRUE(pow_overflows(nunit, 2));
+            continue;
+        }
+        EXPECT_FALSE(pow_overflows(nunit, 2));
+        EXPECT_EQ(nunit2.base_units().second(), 2 * ii);
         EXPECT_EQ(nunit2.base_units().kg(), 0);
         EXPECT_EQ(nunit2.base_units().meter(), 0);
     }
