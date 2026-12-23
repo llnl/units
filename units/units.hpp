@@ -69,6 +69,11 @@ double convert(double val, const UX& start, const UX2& result)
         std::is_same<UX2, unit>::value ||
             std::is_same<UX2, precise_unit>::value,
         "convert argument types must be unit or precise_unit");
+    if (is_error(start) || is_error(result)) {
+        // an error unit, such as one with a power that cannot be stored, is
+        // not convertible to anything, itself included
+        return constants::invalid_conversion;
+    }
     if (start == result || is_default(start) || is_default(result)) {
         return val;
     }

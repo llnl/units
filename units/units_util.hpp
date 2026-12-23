@@ -34,7 +34,9 @@ namespace detail {
         template<class T>
         static constexpr bool times_overflows(const T& a, const T& b)
         {
-            return (a * b < min_val) || (a * b > max_val);
+            // in 64 bits, so the product itself cannot overflow
+            return (static_cast<std::int64_t>(a) * b < min_val) ||
+                (static_cast<std::int64_t>(a) * b > max_val);
         }
     };
 

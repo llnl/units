@@ -1592,19 +1592,26 @@ TEST(userDefinedUnits, definitions)
     EXPECT_EQ(to_string(precise::kg / clucks.pow(3)), "kg/clucks^3");
 
     EXPECT_EQ(
-        to_string(precise::micro * precise::g / sclucks.pow(3)),
-        "ug/sclucks^3");
-
-    EXPECT_EQ(
         to_string(precise_unit(17, precise::kg) / sclucks), "17kg/sclucks");
 
-    EXPECT_EQ(
-        to_string(precise_unit(17, precise::kg) / sclucks.pow(2)),
-        "17kg/sclucks^2");
+    if (sizeof(UNITS_BASE_TYPE) == 8) {
+        EXPECT_EQ(
+            to_string(precise::micro * precise::g / sclucks.pow(3)),
+            "ug/sclucks^3");
 
-    EXPECT_EQ(
-        to_string(precise_unit(17, precise::kg) / sclucks.pow(3)),
-        "17kg/sclucks^3");
+        EXPECT_EQ(
+            to_string(precise_unit(17, precise::kg) / sclucks.pow(2)),
+            "17kg/sclucks^2");
+
+        EXPECT_EQ(
+            to_string(precise_unit(17, precise::kg) / sclucks.pow(3)),
+            "17kg/sclucks^3");
+    } else {
+        // sclucks has mol and currency, and their powers of 2 and 3 cannot
+        // be stored in the default base type
+        EXPECT_TRUE(is_error(sclucks.pow(2)));
+        EXPECT_TRUE(is_error(precise::kg / sclucks.pow(3)));
+    }
 
     clearUserDefinedUnits();
 }
@@ -2128,6 +2135,38 @@ TEST(stringCleanup, withCommodities)
     res = detail::testing::testCleanUpString(
         "$/item^(32)*EQXUN[8]", ~commodities::aluminum);
     EXPECT_EQ(res, "$/item{aluminum}^(32)*EQXUN[8]");
+}
+
+// A power written in a string that cannot be stored gives an error, and not
+// the unit of another dimension
+TEST(stringToUnits, powerOverflow)
+{
+    EXPECT_EQ(precise::kg.pow(3), unit_from_string("kg^3"));
+    EXPECT_EQ(precise::kg.pow(-4), unit_from_string("kg^-4"));
+    if (sizeof(UNITS_BASE_TYPE) == 8) {
+        EXPECT_EQ(precise::kg.pow(4), unit_from_string("kg^4"));
+        EXPECT_EQ(precise::K.pow(4), unit_from_string("K^4"));
+        EXPECT_EQ(
+            precise::W / precise::m.pow(2) / precise::K.pow(4),
+            unit_from_string("W/(m^2*K^4)"));
+        EXPECT_TRUE(is_error(unit_from_string("kg^40")));
+    } else {
+        EXPECT_TRUE(is_error(unit_from_string("kg^4")));
+        EXPECT_TRUE(is_error(unit_from_string("K^4")));
+        EXPECT_TRUE(is_error(unit_from_string("mol^2")));
+        EXPECT_TRUE(is_error(unit_from_string("m^8")));
+    }
+    // kg^4 is not 1/kg^4 in either build. (convert() is not the test for
+    // this: it converts between a unit and its inverse on purpose, as
+    // between Hz and s.)
+    EXPECT_NE(unit_from_string("kg^4"), unit_from_string("kg^-4"));
+    EXPECT_FALSE(
+        unit_from_string("kg^4").has_same_base(unit_from_string("kg^-4")));
+    if (sizeof(UNITS_BASE_TYPE) != 8) {
+        EXPECT_TRUE(
+            std::isnan(convert(
+                1.0, unit_from_string("kg^4"), unit_from_string("kg^-4"))));
+    }
 }
 
 TEST(stringToUnits, trailingCommodityAfterPower)
