@@ -239,7 +239,7 @@ namespace precise {
             A / m};
         UNITS_MODULE_INLINE constexpr precise_unit gauss{1e-4, T};
         UNITS_MODULE_INLINE constexpr precise_unit debye{
-            1.0 / (c_const * 1e20),
+            1.0 / (c_const * 1e19),
             C * m};
         UNITS_MODULE_INLINE constexpr precise_unit maxwell{1e-8, Wb};
         UNITS_MODULE_INLINE constexpr precise_unit biot{10.0, A};
@@ -309,7 +309,7 @@ namespace precise {
         UNITS_MODULE_INLINE constexpr precise_unit volt90{1.00000010666, V};
         UNITS_MODULE_INLINE constexpr precise_unit ohm90{1.00000001779, ohm};
         UNITS_MODULE_INLINE constexpr precise_unit ampere90{1.00000008887, A};
-        UNITS_MODULE_INLINE constexpr precise_unit coulomb90{1.00000008887, A};
+        UNITS_MODULE_INLINE constexpr precise_unit coulomb90{1.00000008887, C};
         UNITS_MODULE_INLINE constexpr precise_unit watt90{1.00000019553, W};
         UNITS_MODULE_INLINE constexpr precise_unit farad90{0.99999998235, F};
         UNITS_MODULE_INLINE constexpr precise_unit henry90{1.00000001779, H};
@@ -641,8 +641,9 @@ namespace precise {
     /// Some historical chinese units
     namespace chinese {
         UNITS_MODULE_INLINE constexpr precise_unit jin{0.5, kg};
-        UNITS_MODULE_INLINE constexpr precise_unit liang{0.1, g};
-        UNITS_MODULE_INLINE constexpr precise_unit qian{0.01, g};
+        // mainland China since 1959: 1 jin = 10 liang = 100 qian
+        UNITS_MODULE_INLINE constexpr precise_unit liang{0.1, jin};
+        UNITS_MODULE_INLINE constexpr precise_unit qian{0.1, liang};
 
         UNITS_MODULE_INLINE constexpr precise_unit li{500, m};
         UNITS_MODULE_INLINE constexpr precise_unit cun{10.0 / 300.0, m};
@@ -862,7 +863,7 @@ namespace precise {
                 precise_unit(2988.98400, Pa) / precise::ft;
             UNITS_MODULE_INLINE constexpr precise_unit water_4 = water_39;
             UNITS_MODULE_INLINE constexpr precise_unit Hg_32 =
-                precise_unit(3383.93102, Pa) / precise::in;
+                precise_unit(3386.38, Pa) / precise::in;
             UNITS_MODULE_INLINE constexpr precise_unit Hg_60 =
                 precise_unit(3376.84789, Pa) / precise::in;
             UNITS_MODULE_INLINE constexpr precise_unit water_60 = water;

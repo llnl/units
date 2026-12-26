@@ -669,6 +669,42 @@ TEST(quickConvert, constConstexpr)
         "results of quick_convert 2 not correct");
 }
 
+TEST(UnitDefinitions, publishedValues)
+{
+    using namespace units;
+    // NIST SP 811 Appendix B.8: 1 debye = 3.335641E-30 C m
+    EXPECT_NEAR(
+        convert(1.0, precise::cgs::debye, precise::C * precise::m) * 1e30,
+        3.335641,
+        1e-6);
+    // NIST SP 811 Appendix B.8: 1 inHg (32 degF) = 3386.38 Pa
+    EXPECT_NEAR(
+        convert(
+            1.0, precise::in * precise::pressure::bases::Hg_32, precise::Pa),
+        3386.38,
+        0.005);
+    EXPECT_NEAR(
+        convert(1.0, precise::conventional::coulomb90, precise::C),
+        1.00000008887,
+        1e-12);
+    // a pound mole is as many moles as a pound has grams
+    EXPECT_NEAR(
+        convert(1.0, unit_from_string("lbmol"), precise::mol), 453.59237, 1e-9);
+    EXPECT_NEAR(
+        convert(1.0, unit_from_string("pound mole"), precise::mol),
+        453.59237,
+        1e-9);
+    // 1 jin = 10 liang = 100 qian
+    EXPECT_NEAR(
+        convert(1.0, precise::chinese::jin, precise::chinese::liang),
+        10.0,
+        1e-9);
+    EXPECT_NEAR(
+        convert(1.0, precise::chinese::jin, precise::chinese::qian),
+        100.0,
+        1e-9);
+}
+
 TEST(natCasUnits, psig)
 {
     using namespace units;

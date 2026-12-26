@@ -89,6 +89,6 @@
 49. jin (Chinese):
 2
 50. liang (Chinese):
-10000
+20
 51. qian (Chinese):
-100000
+200

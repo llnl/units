@@ -141,6 +141,27 @@ TEST(r20, units)
 
     EXPECT_FALSE(is_valid(units::r20_unit("chaos")));
 
+    // inch of mercury (32 degF)
+    EXPECT_NEAR(convert(1.0, units::r20_unit("N16"), Pa), 3386.38, 0.005);
+
+    // factors published in UN/CEFACT Recommendation 20
+    EXPECT_NEAR(convert(1.0, units::r20_unit("BHP"), W), 745.7, 0.01);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("CNT"), kg), 45.359237, 1e-9);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("F80"), W), 746.043, 1e-6);
+    EXPECT_NEAR(
+        convert(1.0, units::r20_unit("J62"), m.pow(3) / s), 4.416314e-5, 1e-11);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("M70"), m.pow(3)), 2.831685, 1e-6);
+    // a mass per time; convert() would also accept a force per time
+    EXPECT_EQ(units::r20_unit("M90"), kilo * lb / hr);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("P44"), mol), 453.59237, 1e-6);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("P45"), mol / s), 453.59237, 1e-6);
+    EXPECT_NEAR(
+        convert(1.0, units::r20_unit("P46"), mol / minute), 453.59237, 1e-6);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("P48"), mol / kg), 1000.0, 1e-9);
+    EXPECT_NEAR(
+        convert(1.0, units::r20_unit("P60"), gray / s), 1.666667e-11, 1e-16);
+    EXPECT_NEAR(convert(1.0, units::r20_unit("X1"), m), 20.1168, 1e-9);
+
     auto r20_code = units::r20_unit_string(units::r20_unit("A65"));
     EXPECT_FALSE(r20_code.empty());
     EXPECT_TRUE(
