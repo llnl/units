@@ -205,7 +205,7 @@ UNITS_CPP14_CONSTEXPR_OBJECT std::array<std::pair<unit, const char*>, 55>
 /// definitions for the default units for specific types of measurmeents
 UNITS_CPP14_CONSTEXPR_OBJECT std::array<
     std::pair<const char*, precise_unit>,
-    1219>
+    1220>
     defined_unit_strings_si{
         {{"", precise::defunit},
          {"[]", precise::defunit},
@@ -373,7 +373,8 @@ UNITS_CPP14_CONSTEXPR_OBJECT std::array<
          {"mol", precise::mol},
          {"einstein", precise::mol},  // technically of photons
          {"gmol", precise::mol},
-         {"lbmol", precise_unit(424.0, precise::mol)},
+         {"lbmol", precise_unit(453.59237, precise::mol)},
+         {"poundmole", precise_unit(453.59237, precise::mol)},
          {"atom", constants::Na.as_unit().inv()},
          {"avogadroconstant", constants::Na.as_unit()},
          {"molecule", constants::Na.as_unit().inv()},

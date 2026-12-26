@@ -275,3 +275,12 @@ TEST(x12, prefixedUnitsFromString)
 
     EXPECT_FALSE(is_valid(units::unit_from_string("X12:chaos")));
 }
+
+TEST(x12, publishedValues)
+{
+    using namespace units;
+    // 550 foot pounds-force per second
+    EXPECT_NEAR(convert(1.0, x12_unit("BQ"), precise::W), 745.699872, 1e-5);
+    // Gunter's chain is 66 feet
+    EXPECT_NEAR(convert(1.0, x12_unit("X1"), precise::m), 20.1168, 1e-9);
+}
