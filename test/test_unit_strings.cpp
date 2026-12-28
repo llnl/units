@@ -2142,14 +2142,25 @@ TEST(stringToUnits, finalPowerOverflow)
     const bool wide = (units::detail::bitwidth::base_size == 8);
     // the final power does not fit in the 32 bit base type
     for (const char* str :
-         {"kg^4", "K^4", "kg^5", "kg^8", "mol^2", "kg^2*kg^2", "(kg^2)^2",
-          "1/kg^-4", "W/(m^2*K^-4)", "5 kg^4", "kg^4+kg^4"}) {
+         {"kg^4",
+          "K^4",
+          "kg^5",
+          "kg^8",
+          "mol^2",
+          "kg^2*kg^2",
+          "(kg^2)^2",
+          "1/kg^-4",
+          "W/(m^2*K^-4)",
+          "5 kg^4",
+          "kg^4+kg^4"}) {
         EXPECT_EQ(is_error(unit_from_string(str)), !wide) << str;
         EXPECT_EQ(is_error(measurement_from_string(str).units()), !wide) << str;
     }
     // the final power does not fit in either base type
     for (const char* str :
-         {"(kg^8)^8", "((kg^9)^9)^9", "1/((kg^9)^9)^9",
+         {"(kg^8)^8",
+          "((kg^9)^9)^9",
+          "1/((kg^9)^9)^9",
           "((((((((((((m^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)"}) {
         EXPECT_TRUE(is_error(unit_from_string(str))) << str;
     }
