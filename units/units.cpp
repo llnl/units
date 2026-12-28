@@ -288,12 +288,12 @@ does the unit arithmetic as usual and does the same arithmetic on the powers as
 ordinary integers, so the two can be compared once at the end. */
 class parsed_unit {
   public:
-    parsed_unit() { powers_.fill(0); }
+    parsed_unit() = default;
     /// Construct from a known unit, whose powers are the ones that are stored
     // NOLINTNEXTLINE(google-explicit-constructor)
     parsed_unit(const precise_unit& un) :
-        unit_(un), powers_(storedPowers(un.base_units())),
-        coded_(hasCodedPowers(un.base_units()))
+        unit_(un), powers_(stored_powers(un.base_units())),
+        coded_(has_coded_powers(un.base_units()))
     {
     }
     parsed_unit(double mult, const parsed_unit& other) : parsed_unit(other)
@@ -316,7 +316,7 @@ class parsed_unit {
     bool fits() const
     {
         return coded_ ||
-            (!lost_ && powers_ == storedPowers(unit_.base_units()));
+            (!lost_ && powers_ == stored_powers(unit_.base_units()));
     }
     /// The final unit, which is the error unit if a power cannot be stored
     precise_unit checked() const { return fits() ? unit_ : precise::invalid; }
@@ -408,7 +408,7 @@ class parsed_unit {
     static constexpr std::size_t secondIndex = 2;
 
     // in the order of the unit_data constructor
-    static power_array storedPowers(const detail::unit_data& base)
+    static power_array stored_powers(const detail::unit_data& base)
     {
         return {
             {base.meter(),
@@ -424,7 +424,7 @@ class parsed_unit {
     }
     // custom units and equation units (the error unit is one) keep a code in
     // the powers, and rely on how it wraps
-    static bool hasCodedPowers(const detail::unit_data& base)
+    static bool has_coded_powers(const detail::unit_data& base)
     {
         return base.is_equation() || precise::custom::is_custom_unit(base) ||
             precise::custom::is_custom_count_unit(base);
@@ -448,7 +448,7 @@ class parsed_unit {
     // keep the powers small enough that the next operation cannot overflow
     void limitPowers()
     {
-        static constexpr std::int64_t limit{1LL << 30};
+        static constexpr std::int64_t limit{1073741824};
         for (auto& power : powers_) {
             if (power > limit || power < -limit) {
                 power = 0;
@@ -458,7 +458,7 @@ class parsed_unit {
     }
 
     precise_unit unit_;
-    power_array powers_;
+    power_array powers_{{}};
     bool coded_{false};  //!< the powers are a code and cannot be checked
     bool lost_{false};  //!< a power was too large to keep track of
 };
