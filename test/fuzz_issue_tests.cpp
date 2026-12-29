@@ -143,8 +143,6 @@ static const std::vector<std::string> testStrings{
     "(G)1",
     "Km6",
     "{A}999999`",
-    "FU7\xb2t",
-    "FU7-C\xb2t",
     "A\\-\xb2ps",
     "{inDex}",
     "F{U}{U}",
@@ -168,8 +166,14 @@ TEST_P(errorString, conversionErrors)
     EXPECT_TRUE(is_error(u1));
 }
 // these are all strings that at one point produced issues
-static const std::vector<std::string>
-    errorStrings{"Au0m", "br0", "\\\\{U}", "--0-5"};
+static const std::vector<std::string> errorStrings{
+    "Au0m",
+    "br0",
+    "\\\\{U}",
+    "--0-5",
+    // U^14 is mol^14, a power that cannot be stored
+    "FU7\xb2t",
+    "FU7-C\xb2t"};
 
 INSTANTIATE_TEST_SUITE_P(
     fuzzFailure,

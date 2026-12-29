@@ -5,6 +5,7 @@ See the top-level NOTICE for additional details. All rights reserved.
 SPDX-License-Identifier: BSD-3-Clause
 */
 #include "units/units.hpp"
+#include "units/units_util.hpp"
 
 #include "test.hpp"
 #include <algorithm>
@@ -548,7 +549,8 @@ TEST(stringToUnits, Power)
         EXPECT_EQ(precise::kg.pow(-11), unit_from_string("kg^-11"));
         EXPECT_EQ(precise::s.pow(23), unit_from_string("s^+23"));
 
-        EXPECT_EQ(precise::m.pow(8975), unit_from_string("m^8975"));
+        // the power cannot be stored
+        EXPECT_TRUE(is_error(unit_from_string("m^8975")));
     }
 }
 
@@ -578,10 +580,9 @@ TEST(stringToUnits, decimalPowerExponents)
 #else
     if (detail::bitwidth::base_size == sizeof(std::uint64_t)) {
 #endif
-        EXPECT_EQ(precise::m.pow(200), unit_from_string("m^2e2"));
-    } else {
-        EXPECT_TRUE(is_error(unit_from_string("m^2e2")));
+        EXPECT_EQ(precise::m.pow(20), unit_from_string("m^2e1"));
     }
+    EXPECT_TRUE(is_error(unit_from_string("m^2e2")));
     EXPECT_EQ(precise::special::rootHertz, unit_from_string("Hz^0.5"));
     EXPECT_EQ(precise::special::rootHertz, unit_from_string("Hz^(0.5)"));
     EXPECT_EQ(precise::special::rootHertz.inv(), unit_from_string("sqrt(s)"));
@@ -1286,7 +1287,12 @@ TEST(stringToUnit, handlingOfSquared)
     EXPECT_EQ(u2d, precise::Pa.pow(3) * precise::s);
 
     auto u2e = unit_from_string("pascal cubed per second cubed");
-    EXPECT_EQ(u2e, precise::Pa.pow(3) / precise::s.pow(3));
+    if (detail::bitwidth::base_size == sizeof(std::uint64_t)) {
+        EXPECT_EQ(u2e, precise::Pa.pow(3) / precise::s.pow(3));
+    } else {
+        // s^-9 cannot be stored
+        EXPECT_TRUE(is_error(u2e));
+    }
 
     auto u2f = unit_from_string("pascal squared per second squared per kg");
     EXPECT_EQ(u2f, precise::Pa.pow(2) / precise::s.pow(2) / precise::kg);
@@ -2130,6 +2136,62 @@ TEST(stringCleanup, withCommodities)
     EXPECT_EQ(res, "$/item{aluminum}^(32)*EQXUN[8]");
 }
 
+// Powers may wrap while a string is read, but the final power has to fit
+TEST(stringToUnits, finalPowerOverflow)
+{
+    const bool wide = (units::detail::bitwidth::base_size == 8);
+    // the final power does not fit in the 32 bit base type
+    for (const char* str :
+         {"kg^4",
+          "K^4",
+          "kg^5",
+          "kg^8",
+          "mol^2",
+          "kg^2*kg^2",
+          "(kg^2)^2",
+          "1/kg^-4",
+          "W/(m^2*K^-4)",
+          "5 kg^4",
+          "kg^4+kg^4"}) {
+        EXPECT_EQ(is_error(unit_from_string(str)), !wide) << str;
+        EXPECT_EQ(is_error(measurement_from_string(str).units()), !wide) << str;
+    }
+    // the final power does not fit in either base type
+    for (const char* str :
+         {"(kg^8)^8",
+          "((kg^9)^9)^9",
+          "1/((kg^9)^9)^9",
+          "((((((((((((m^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)^9)"}) {
+        EXPECT_TRUE(is_error(unit_from_string(str))) << str;
+    }
+    // the final power fits, whatever happened on the way
+    EXPECT_EQ(unit_from_string("1/kg^4"), precise::kg.pow(-4));
+    EXPECT_EQ(unit_from_string("kg^-4"), precise::kg.pow(-4));
+    EXPECT_EQ(unit_from_string("kg^4/kg^2"), precise::kg.pow(2));
+    EXPECT_EQ(unit_from_string("kg^8/kg^7"), precise::kg);
+    EXPECT_EQ(unit_from_string("(kg^4)^0.5"), precise::kg.pow(2));
+    EXPECT_EQ(unit_from_string("(kg^6)^0.5"), precise::kg.pow(3));
+    EXPECT_EQ(unit_from_string("mol^2/mol"), precise::mol);
+    EXPECT_EQ(
+        unit_from_string("W/(m^2*K^4)"),
+        precise::W / precise::m.pow(2) / precise::K.pow(4));
+    // custom units keep a code in the powers and are not checked
+    EXPECT_EQ(
+        unit_from_string("1/CXUN[45]"),
+        precise::generate_custom_unit(45).inv());
+}
+
+// A unit is not written with a factor that takes a power out of range
+TEST(stringToUnits, writtenPowerOverflow)
+{
+    const precise_unit un(
+        detail::unit_data(-8, 3, -4, -4, -1, 1, 1, 0, 0, 0, 0, 0, 0, 0));
+    const auto str = to_string(un);
+    // V*m^6 would be m^8
+    EXPECT_EQ(str.find("m^6"), std::string::npos) << str;
+    EXPECT_EQ(unit_from_string(str), un) << str;
+}
+
 TEST(stringToUnits, trailingCommodityAfterPower)
 {
     if (sizeof(UNITS_BASE_TYPE) != 8) {
@@ -2296,6 +2358,26 @@ TEST(mapTests, testRoundTripFromUnit)
 
 // test combinations of 2 character units string and one character unit strings
 // for misinterpretation
+// the product, or the error unit if a power in it cannot be stored
+static precise_unit
+    productOrError(const precise_unit& un1, const precise_unit& un2)
+{
+    // custom units keep a code in the powers, which is not checked
+    const auto isCustom = [](const precise_unit& un) {
+        return un.is_equation() ||
+            precise::custom::is_custom_unit(un.base_units()) ||
+            precise::custom::is_custom_count_unit(un.base_units());
+    };
+    const bool custom = isCustom(un1) || isCustom(un2);
+    return (!custom && times_overflows(un1, un2)) ? precise::invalid :
+                                                    un1 * un2;
+}
+// the error unit has a NaN multiplier and is not equal to itself
+static bool sameUnit(const precise_unit& un1, const precise_unit& un2)
+{
+    return is_error(un1) ? is_error(un2) : un1 == un2;
+}
+
 TEST(mapTests, twoByOne)
 {
     const auto& map = detail::getUnitStringMap();
@@ -2326,8 +2408,8 @@ TEST(mapTests, twoByOne)
         }
         for (const auto& onechar : onecharunits) {
             std::string ustring = twochar.first + ' ' + onechar.first;
-            auto unit = twochar.second * onechar.second;
-            EXPECT_EQ(unit_from_string(ustring), unit)
+            auto unit = productOrError(twochar.second, onechar.second);
+            EXPECT_TRUE(sameUnit(unit_from_string(ustring), unit))
                 << ustring << " does not produce equivalent unit";
         }
     }
@@ -2335,8 +2417,8 @@ TEST(mapTests, twoByOne)
     for (const auto& onechar : onecharunits) {
         for (const auto& twochar : twocharunits) {
             std::string ustring = onechar.first + ' ' + twochar.first;
-            auto unit = twochar.second * onechar.second;
-            EXPECT_EQ(unit_from_string(ustring), unit)
+            auto unit = productOrError(twochar.second, onechar.second);
+            EXPECT_TRUE(sameUnit(unit_from_string(ustring), unit))
                 << ustring << " does not produce equivalent unit";
         }
     }
@@ -2363,12 +2445,12 @@ TEST(mapTests, twoByTwo)
     for (const auto& twochar : twocharunits) {
         for (const auto& twocharb : twocharunits) {
             std::string ustring = twochar.first + ' ' + twocharb.first;
-            auto unit = twochar.second * twocharb.second;
-            EXPECT_EQ(unit_from_string(ustring), unit)
+            auto unit = productOrError(twochar.second, twocharb.second);
+            EXPECT_TRUE(sameUnit(unit_from_string(ustring), unit))
                 << ustring << " does not produce equivalent unit";
 
             std::string ustring2 = twocharb.first + ' ' + twochar.first;
-            EXPECT_EQ(unit_from_string(ustring2), unit)
+            EXPECT_TRUE(sameUnit(unit_from_string(ustring2), unit))
                 << ustring2 << " does not produce equivalent unit";
         }
     }

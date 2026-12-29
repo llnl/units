@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-3-Clause
 #include "units/commodity_definitions.hpp"
 #include "units/unit_definitions.hpp"
 #include "units/units_decl.hpp"
+#include "units/units_util.hpp"
 #include "units_conversion_maps.hpp"
 
 #include <algorithm>
@@ -278,8 +279,201 @@ static inline bool isNumericalCharacter(char X)
         X == 'E' || X == 'e');
 }
 
+/** A unit that is being read from a string, with its true base unit powers.
+@details unit_data keeps each power in a few bits, and a power that does not fit
+wraps around. While a string is read this is harmless, since a power that goes
+out of range and comes back gives the right unit. It is only the final power
+that has to fit, and that cannot be seen from the wrapped value. This class
+does the unit arithmetic as usual and does the same arithmetic on the powers as
+ordinary integers, so the two can be compared once at the end. */
+class parsed_unit {
+  public:
+    parsed_unit() = default;
+    /// Construct from a known unit, whose powers are the ones that are stored
+    // NOLINTNEXTLINE(google-explicit-constructor)
+    parsed_unit(const precise_unit& un) :
+        unit_(un), powers_(stored_powers(un.base_units())),
+        coded_(has_coded_powers(un.base_units()))
+    {
+    }
+    parsed_unit(double mult, const parsed_unit& other) : parsed_unit(other)
+    {
+        unit_ = precise_unit(mult, other.unit_);
+    }
+    parsed_unit(
+        double mult,
+        const parsed_unit& other,
+        std::uint32_t commodity_code) : parsed_unit(other)
+    {
+        unit_ = precise_unit(mult, other.unit_, commodity_code);
+    }
+
+    /// The unit with powers that may have wrapped
+    const precise_unit& wrapped() const { return unit_; }
+    double multiplier() const { return unit_.multiplier(); }
+
+    /// Check if all the powers are stored as they are
+    bool fits() const
+    {
+        return coded_ ||
+            (!lost_ && powers_ == stored_powers(unit_.base_units()));
+    }
+    /// The final unit, which is the error unit if a power cannot be stored
+    precise_unit checked() const { return fits() ? unit_ : precise::invalid; }
+
+    /// Check if the powers are the same as those of another unit
+    bool same_powers(const parsed_unit& other) const
+    {
+        return !lost_ && !other.lost_ && powers_ == other.powers_;
+    }
+    /// The same base units with another multiplier and no commodity
+    parsed_unit with_multiplier(double mult) const
+    {
+        auto res = *this;
+        res.unit_ = precise_unit(mult, unit_.base_units());
+        return res;
+    }
+
+    friend parsed_unit operator*(const parsed_unit& a, const parsed_unit& b)
+    {
+        return combine(a.unit_ * b.unit_, a, b, 1);
+    }
+    friend parsed_unit operator/(const parsed_unit& a, const parsed_unit& b)
+    {
+        return combine(a.unit_ / b.unit_, a, b, -1);
+    }
+    parsed_unit inv() const
+    {
+        auto res = *this;
+        res.unit_ = unit_.inv();
+        for (auto& power : res.powers_) {
+            power = -power;
+        }
+        return res;
+    }
+    parsed_unit pow(int power) const
+    {
+        auto res = *this;
+        res.unit_ = unit_.pow(power);
+        for (auto& pwr : res.powers_) {
+            pwr *= power;
+        }
+        // the same adjustment for the square root of Hz as in unit_data::pow
+        const auto sec = powers_[secondIndex];
+        if (sec != 0 && power % 2 == 0 && unit_.has_i_flag() &&
+            unit_.has_e_flag()) {
+            res.powers_[secondIndex] +=
+                std::int64_t{power / 2} * ((sec < 0 || power < 0) ? 9 : -9);
+        }
+        res.limitPowers();
+        return res;
+    }
+    /// Take the square root, from the true powers and not the wrapped ones
+    parsed_unit square_root() const
+    {
+        const auto rooted = root(unit_, 2);
+        if (coded_ || is_error(rooted)) {
+            return {rooted};
+        }
+        auto res = *this;
+        for (auto& power : res.powers_) {
+            // a field has at least 2 bits, so wrapping keeps an even power even
+            power /= 2;
+        }
+        const auto& pwr = res.powers_;
+        const auto base = rooted.base_units();
+        res.unit_ = precise_unit(
+            rooted.multiplier(),
+            detail::unit_data(
+                static_cast<int>(pwr[0]),
+                static_cast<int>(pwr[1]),
+                static_cast<int>(pwr[2]),
+                static_cast<int>(pwr[3]),
+                static_cast<int>(pwr[4]),
+                static_cast<int>(pwr[5]),
+                static_cast<int>(pwr[6]),
+                static_cast<int>(pwr[7]),
+                static_cast<int>(pwr[8]),
+                static_cast<int>(pwr[9]),
+                base.is_per_unit() ? 1U : 0U,
+                base.has_i_flag() ? 1U : 0U,
+                base.has_e_flag() ? 1U : 0U,
+                0U),
+            rooted.commodity());
+        return res;
+    }
+
+  private:
+    using power_array = std::array<std::int64_t, 10>;
+    static constexpr std::size_t secondIndex = 2;
+
+    // in the order of the unit_data constructor
+    static power_array stored_powers(const detail::unit_data& base)
+    {
+        return {
+            {base.meter(),
+             base.kg(),
+             base.second(),
+             base.ampere(),
+             base.kelvin(),
+             base.mole(),
+             base.candela(),
+             base.currency(),
+             base.count(),
+             base.radian()}};
+    }
+    // custom units and equation units (the error unit is one) keep a code in
+    // the powers, and rely on how it wraps
+    static bool has_coded_powers(const detail::unit_data& base)
+    {
+        return base.is_equation() || precise::custom::is_custom_unit(base) ||
+            precise::custom::is_custom_count_unit(base);
+    }
+    static parsed_unit combine(
+        const precise_unit& un,
+        const parsed_unit& a,
+        const parsed_unit& b,
+        int sign)
+    {
+        auto res = a;
+        res.unit_ = un;
+        res.coded_ = a.coded_ || b.coded_;
+        res.lost_ = a.lost_ || b.lost_;
+        for (std::size_t ii = 0; ii < res.powers_.size(); ++ii) {
+            res.powers_[ii] += sign * b.powers_[ii];
+        }
+        res.limitPowers();
+        return res;
+    }
+    // keep the powers small enough that the next operation cannot overflow
+    void limitPowers()
+    {
+        static constexpr std::int64_t limit{1073741824};
+        for (auto& power : powers_) {
+            if (power > limit || power < -limit) {
+                power = 0;
+                lost_ = true;
+            }
+        }
+    }
+
+    precise_unit unit_;
+    power_array powers_{{}};
+    bool coded_{false};  //!< the powers are a code and cannot be checked
+    bool lost_{false};  //!< a power was too large to keep track of
+};
+
+static bool is_error(const parsed_unit& un)
+{
+    return is_error(un.wrapped());
+}
+static bool is_valid(const parsed_unit& un)
+{
+    return is_valid(un.wrapped());
+}
+
 // forward declaration of the internal from_string function
-static precise_unit unit_from_string_internal(
+static parsed_unit unit_from_string_internal(
     std::string unit_string,
     std::uint64_t match_flags);
 
@@ -1788,6 +1982,10 @@ static std::string
     std::string min_mult;
     if (minorder > 3) {
         for (const auto& reduce : creduceUnits) {
+            if (times_overflows(un, reduce.first)) {
+                // the string would name another unit
+                continue;
+            }
             auto od = 1 + order(unit_cast(un * reduce.first));
             if (od < minorder) {
                 minorder = od;
@@ -2824,7 +3022,7 @@ static bool bracketModifiers(std::string& unit_string)
     return modified;
 }
 
-static precise_unit
+static parsed_unit
     localityModifiers(std::string unit, std::uint64_t match_flags)
 {
     static UNITS_CPP14_CONSTEXPR_OBJECT std::array<ckpair, 62>
@@ -3179,7 +3377,7 @@ static precise_unit commoditizedUnit(
     return {1.0, actUnit, hcode};
 }
 
-static precise_unit
+static parsed_unit
     commoditizedUnit(const std::string& unit_string, std::uint64_t match_flags)
 {
     auto finish = unit_string.find_last_of('}');
@@ -3206,7 +3404,7 @@ static precise_unit
         unit_string.substr(0, static_cast<size_t>(ccindex) + 1),
         match_flags + no_commodities);
     if (!is_error(bunit)) {
-        if (bunit.has_same_base(m)) {
+        if (bunit.wrapped().has_same_base(m)) {
             static const std::unordered_map<std::string, precise_unit>
                 commUnits{
                     {"mercury", precise::pressure::bases::Hg},
@@ -3235,14 +3433,14 @@ static precise_unit
     }
     return precise::invalid;
 }
-static precise_unit checkMultiplierCharacter(
+static parsed_unit checkMultiplierCharacter(
     const std::string& unit_string,
     std::uint64_t match_flags,
     char mchar)
 {
     // assume mchar means multiply
     std::string ustring;
-    precise_unit retunit;
+    parsed_unit retunit;
     auto fd = unit_string.find_first_of(mchar);
     if (fd != std::string::npos) {
         // if there is a single one just check for a merged unit
@@ -5040,7 +5238,7 @@ static inline std::uint64_t getMinPartitionSize(std::uint64_t match_flags)
     return (match_flags & minimum_partition_size7) >>
         detail::minPartionSizeShift;
 }
-static precise_unit
+static parsed_unit
     checkPerModifications(std::string unit_string, std::uint64_t match_flags)
 {
     // try changing out any "per" words for division sign
@@ -5062,10 +5260,10 @@ static precise_unit
     return precise::invalid;
 }
 
-static precise_unit
+static parsed_unit
     checkSpecialUnits(const std::string& unit_string, std::uint64_t match_flags)
 {
-    precise_unit bunit;
+    parsed_unit bunit;
     // lets try checking for meter next which is one of the most common
     // reasons for getting here
     auto fnd = findWordOperatorSep(unit_string, "meter");
@@ -5146,7 +5344,7 @@ static precise_unit checkNamedUnitCode(
 spaces were used as multiplies this function will progressively try to split
 apart units and combine them.
 */
-static precise_unit tryUnitPartitioning(
+static parsed_unit tryUnitPartitioning(
     const std::string& unit_string,
     std::uint64_t match_flags)
 {
@@ -5174,7 +5372,7 @@ static precise_unit tryUnitPartitioning(
     }
     auto minPartitionSize = getMinPartitionSize(match_flags);
     std::vector<std::string> valid;
-    precise_unit possible = precise::invalid;
+    parsed_unit possible = precise::invalid;
     bool hasSep{false};
     while (part < unit_string.size() - 1) {
         if (unit_string.size() - part < minPartitionSize) {
@@ -5248,7 +5446,7 @@ static precise_unit tryUnitPartitioning(
         if (unit_string.back() == 'm') {
             auto res = unit_quick_match(ustring, match_flags);
             if (is_valid(res)) {
-                return res * m;
+                return parsed_unit(res) * precise::m;
             }
         }
     }
@@ -5265,7 +5463,7 @@ static precise_unit tryUnitPartitioning(
             auto bunit = unit_from_string_internal(
                 unit_string.substr(0, 2), match_flags);
             if (is_valid(bunit)) {
-                return qm2 * bunit;
+                return parsed_unit(qm2) * bunit;
             }
         }
     }
@@ -5340,7 +5538,7 @@ static precise_unit checkForCustomUnit(const std::string& unit_string)
 }
 /// take a string and raise it to a power after interpreting the units
 /// defined in the string
-static precise_unit unit_to_the_power_of(
+static parsed_unit unit_to_the_power_of(
     std::string unit_string,
     int power,
     std::uint64_t match_flags)
@@ -5350,7 +5548,7 @@ static precise_unit unit_to_the_power_of(
         recursion_modifier = 0;
     }
 
-    precise_unit retunit = precise::invalid;
+    parsed_unit retunit = precise::invalid;
     bool partialPowerSegment = (unit_string.back() == ')');
     int index = static_cast<int>(unit_string.size() - 2);
     if (partialPowerSegment) {
@@ -5452,29 +5650,29 @@ static bool
     return true;
 }
 
-static precise_unit root_with_special_units(const precise_unit& un)
+static parsed_unit root_with_special_units(const parsed_unit& un)
 {
-    auto retunit = root(un, 2);
+    auto retunit = un.square_root();
     if (!is_error(retunit)) {
         return retunit;
     }
 
-    const auto meterPower = un.base_units().meter();
+    const auto meterPower = un.wrapped().base_units().meter();
     if (meterPower % 2 != 0) {
         const auto adjusted =
             (meterPower > 0) ? un / precise::m : un * precise::m;
-        retunit = root(adjusted, 2);
+        retunit = adjusted.square_root();
         if (!is_error(retunit)) {
             return (meterPower > 0) ? retunit * precise::special::rootMeter :
                                       retunit / precise::special::rootMeter;
         }
     }
 
-    const auto secondPower = un.base_units().second();
+    const auto secondPower = un.wrapped().base_units().second();
     if (secondPower % 2 != 0) {
         const auto adjusted =
             (secondPower < 0) ? un / precise::Hz : un * precise::Hz;
-        retunit = root(adjusted, 2);
+        retunit = adjusted.square_root();
         if (!is_error(retunit)) {
             return (secondPower < 0) ? retunit * precise::special::rootHertz :
                                        retunit / precise::special::rootHertz;
@@ -5484,7 +5682,7 @@ static precise_unit root_with_special_units(const precise_unit& un)
     return precise::invalid;
 }
 
-static precise_unit unit_to_the_half_power_of(
+static parsed_unit unit_to_the_half_power_of(
     const std::string& unit_string,
     int twicePower,
     std::uint64_t match_flags)
@@ -5506,7 +5704,8 @@ static precise_unit unit_to_the_half_power_of(
     if (is_error(rootUnit)) {
         return precise::invalid;
     }
-    if (wholePower != 0 && (rootUnit.has_i_flag() || rootUnit.has_e_flag())) {
+    if (wholePower != 0 &&
+        (rootUnit.wrapped().has_i_flag() || rootUnit.wrapped().has_e_flag())) {
         return precise::invalid;
     }
     return retunit * rootUnit;
@@ -5591,7 +5790,7 @@ static precise_unit
 }
 
 /** handle addition of similar units as a regular unit*/
-static precise_unit
+static parsed_unit
     checkUnitAddition(const std::string& unit_string, std::uint64_t match_flags)
 {
     auto sep = findOperatorSep(unit_string, "+");
@@ -5607,8 +5806,8 @@ static precise_unit
                 return precise::invalid;
             }
         }
-        precise_unit a_unit;
-        precise_unit b_unit;
+        parsed_unit a_unit;
+        parsed_unit b_unit;
         if (sep + 1 > unit_string.size() / 2) {
             b_unit = unit_from_string_internal(
                 unit_string.substr(sep + 1), match_flags);
@@ -5634,11 +5833,14 @@ static precise_unit
                 return precise::invalid;
             }
         }
-        auto res = convert(b_unit, a_unit);
+        if ((!a_unit.fits() || !b_unit.fits()) && !a_unit.same_powers(b_unit)) {
+            // these only look convertible because a power wrapped
+            return precise::invalid;
+        }
+        auto res = convert(b_unit.wrapped(), a_unit.wrapped());
         if (!std::isnan(res)) {
-            return {
-                a_unit.multiplier() + (a_unit.multiplier() * res),
-                a_unit.base_units()};
+            return a_unit.with_multiplier(
+                a_unit.multiplier() + (a_unit.multiplier() * res));
         }
     }
     return precise::invalid;
@@ -5649,7 +5851,8 @@ precise_unit
 {
     // always allow the code replacements on first run
     match_flags &= (~skip_code_replacements);
-    return unit_from_string_internal(std::move(unit_string), match_flags);
+    return unit_from_string_internal(std::move(unit_string), match_flags)
+        .checked();
 }
 
 // Step 1.  Check if the string matches something in the map
@@ -5663,7 +5866,7 @@ precise_unit
 // Check if the first character is upper case and if so and the string is
 // long make it lower case. Step 9.  Check to see if it is a number of some
 // kind and make numerical unit. Step 10. Return an error unit.
-static precise_unit unit_from_string_internal(
+static parsed_unit unit_from_string_internal(
     std::string unit_string,
     std::uint64_t match_flags)
 {
@@ -5675,7 +5878,7 @@ static precise_unit unit_from_string_internal(
         // than 1024 characters
         return precise::invalid;
     }
-    precise_unit retunit;
+    parsed_unit retunit;
     if ((match_flags & case_insensitive) == 0) {
         // if not a ci matching process just do a quick scan first
         retunit = get_unit(unit_string, match_flags);
@@ -5812,8 +6015,8 @@ static precise_unit unit_from_string_internal(
 
     auto sep = findOperatorSep(unit_string, "*/");
     if (sep != std::string::npos) {
-        precise_unit a_unit;
-        precise_unit b_unit;
+        parsed_unit a_unit;
+        parsed_unit b_unit;
         if (sep + 1 > unit_string.size() / 2) {
             b_unit = unit_from_string_internal(
                 unit_string.substr(sep + 1), match_flags - recursion_modifier);
@@ -5837,7 +6040,8 @@ static precise_unit unit_from_string_internal(
                 unit_string.substr(sep + 1), match_flags - recursion_modifier);
             if (!is_valid(b_unit)) {
                 if ((unit_string[sep] == '*') &&
-                    (a_unit == precise::pu || a_unit == precise::percent)) {
+                    (a_unit.wrapped() == precise::pu ||
+                     a_unit.wrapped() == precise::percent)) {
                     if ((match_flags & no_default_units) == 0) {
                         b_unit = default_unit(unit_string.substr(sep + 1));
                         if (is_valid(b_unit)) {
@@ -5901,7 +6105,7 @@ static precise_unit unit_from_string_internal(
             retunit = unit_to_the_half_power_of(
                 powerUnitString, twicePower, match_flags);
         }
-        if (retunit != precise::defunit) {
+        if (retunit.wrapped() != precise::defunit) {
             return retunit;
         }
     }
@@ -6030,7 +6234,7 @@ static precise_unit unit_from_string_internal(
                 size_t loc{0};
                 auto number = getDoubleFromString(unit_string, &loc);
                 if (loc >= unit_string.length()) {
-                    return {number, one};
+                    return {number, precise::one};
                 }
                 unit_string = unit_string.substr(loc);
                 retunit = unit_from_string_internal(unit_string, match_flags);
@@ -6075,7 +6279,7 @@ static precise_unit unit_from_string_internal(
                 size_t loc{0};
                 auto number = getDoubleFromString(ustring, &loc);
                 if (loc >= ustring.length()) {
-                    return {number, one};
+                    return {number, precise::one};
                 }
                 ustring = ustring.substr(loc);
                 retunit = unit_from_string_internal(
@@ -6232,7 +6436,8 @@ precise_measurement measurement_from_string(
     auto validString = checkValidUnitString(ustring, match_flags);
     auto un = (validString) ?
         unit_from_string_internal(
-            std::move(ustring), match_flags | skip_code_replacements) :
+            std::move(ustring), match_flags | skip_code_replacements)
+            .checked() :
         precise::invalid;
     if (!is_error(un)) {
         if (checkCurrency) {
@@ -6265,8 +6470,10 @@ precise_measurement measurement_from_string(
         }
     }
     */
-    auto unit = unit_from_string_internal(
-        std::move(measurement_string), match_flags | skip_code_replacements);
+    auto unit =
+        unit_from_string_internal(
+            std::move(measurement_string), match_flags | skip_code_replacements)
+            .checked();
     if (is_valid(unit) && !unit.has_same_base(one.base_units())) {
         return {1.0, unit};
     }
