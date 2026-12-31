@@ -1137,15 +1137,15 @@ class uncertain_measurement {
     {
         return v2 != other;
     };
-    friend constexpr bool
+    friend bool
         operator>(const measurement& other, const uncertain_measurement& v2)
     {
-        return other.value() > v2.value();
+        return v2 < other;
     };
-    friend constexpr bool
+    friend bool
         operator<(const measurement& other, const uncertain_measurement& v2)
     {
-        return other.value() < v2.value();
+        return v2 > other;
     };
     friend bool
         operator>=(const measurement& other, const uncertain_measurement& v2)

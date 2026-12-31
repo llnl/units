@@ -387,6 +387,27 @@ TEST(uncertainOps, testcomparison)
     EXPECT_FALSE(um2 <= um1);
 }
 
+TEST(uncertainOps, comparisonDifferentUnits)
+{
+    const measurement oneMeter(1.0, m);
+    const uncertain_measurement shorter(50.0, 1.0, cm);
+    const uncertain_measurement longer(0.002, 0.0001, km);
+
+    EXPECT_TRUE(oneMeter > shorter);
+    EXPECT_TRUE(oneMeter >= shorter);
+    EXPECT_FALSE(oneMeter < shorter);
+    EXPECT_FALSE(oneMeter <= shorter);
+
+    EXPECT_FALSE(oneMeter > longer);
+    EXPECT_FALSE(oneMeter >= longer);
+    EXPECT_TRUE(oneMeter < longer);
+    EXPECT_TRUE(oneMeter <= longer);
+
+    // the same comparisons with the operands swapped
+    EXPECT_TRUE(shorter < oneMeter);
+    EXPECT_TRUE(longer > oneMeter);
+}
+
 // Next 2 Examples from
 // http://ipl.physics.harvard.edu/wp-uploads/2013/03/PS3_Error_Propagation_sp13.pdf
 
